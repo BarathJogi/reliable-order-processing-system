@@ -1,57 +1,50 @@
 # reliable-order-processing-system
 
-Fault-tolerant Java 21 / Spring Boot 4 multi-module order processing backend demonstrating reliable event delivery without distributed transactions.
+Fault-tolerant Java 21 / Spring Boot `4.2.0` multi-module Maven backend demonstrating reliable event delivery using the **Transactional Outbox** pattern and an **idempotent webhook receiver**.
 
-## Problem Statement
+## Architecture Summary
 
-When a service persists domain state to a database and publishes an event to a downstream system in separate operations, partial failures create **dual-write inconsistencies** (e.g., an order is committed in PostgreSQL while the downstream notification is lost, or vice versa).
+- **`order-service`** (`com.barathjogi.orderservice`, port `8080`) -> PostgreSQL `order_db` (host port `5432`)
+- **`webhook-receiver`** (`com.barathjogi.webhookreceiver`, port `8081`) -> PostgreSQL `receiver_db` (host port `5433`)
 
-This system solves the dual-write problem using the **Transactional Outbox** pattern:
-- Orders, inventory reservations, and outbox events are written atomically inside the same PostgreSQL ACID transaction.
-- A background dispatcher claims pending outbox rows safely under concurrency and delivers signed webhooks to the downstream receiver.
-- The receiver deduplicates deliveries using an idempotency table keyed by event ID.
+See detailed specifications and architecture docs:
+- [Project Specification](docs/PROJECT_SPEC.md)
+- [Development Phases (Phase 0 – Phase 10)](docs/DEVELOPMENT_PHASES.md)
+- [System Overview](docs/architecture/SYSTEM_OVERVIEW.md)
 
-## Architecture Flow
+## Local Setup (Phase 1)
 
-```text
-+---------------+       ACID TX        +--------------------------+
-| order-service | -------------------> | PostgreSQL (orders_db)   |
-|  (port 8080)  |                      | - inventory              |
-+---------------+                      | - orders                 |
-                                       | - outbox_events          |
-                                       +--------------------------+
-                                                    |
-                                                    | poll & claim
-                                                    v
-+------------------+   HTTP webhook    +--------------------------+
-| webhook-receiver | <---------------- | Outbox Dispatcher        |
-|   (port 8081)    |                   | (Phase 3)                |
-+------------------+                   +--------------------------+
-         |
-         v
-+--------------------------+
-| PostgreSQL (webhooks_db) |
-| - processed_events       |
-+--------------------------+
+1. Create a local `.env` file from `.env.example` (do **not** commit `.env`):
+
+```bash
+cp .env.example .env
 ```
 
-## Local Setup
-
-Start PostgreSQL 16 (creates `orders_db` and `webhooks_db`):
+2. Start both PostgreSQL 16 containers (`order-db` on `5432` and `receiver-db` on `5433`):
 
 ```bash
 docker compose up -d
+docker compose ps
 ```
 
-Run the test suite (uses Testcontainers PostgreSQL to verify Flyway migrations and Hibernate schema validation):
+3. Build and verify the multi-module Maven reactor:
 
 ```bash
-mvn -B test
+mvn clean verify
 ```
 
-## Progress Roadmap
+4. Run each application independently and check Actuator health:
 
-- [x] Phase 1: Multi-module Spring Boot 4 setup, Docker PostgreSQL, Flyway schemas (outbox + idempotency tables), JPA schema validation, Testcontainers smoke tests, GitHub Actions CI
-- [ ] Phase 2: Atomic Order + Inventory + Outbox API & JWT security
-- [ ] Phase 3: Concurrent `FOR UPDATE SKIP LOCKED` dispatcher, backoff with jitter, and DLQ replay
-- [ ] Phase 4: HMAC-SHA256 webhook receiver & crash-recovery load tests
+```bash
+mvn -pl order-service spring-boot:run
+mvn -pl webhook-receiver spring-boot:run
+```
+
+- Order Service health: `http://localhost:8080/actuator/health`
+- Webhook Receiver health: `http://localhost:8081/actuator/health`
+
+## Current Phase Status
+
+- **Phase 0:** `APPROVED` — Initial repository setup
+- **Phase 1:** `IN_PROGRESS` — Reconciled multi-module Spring Boot `4.2.0` scaffolding, isolated PostgreSQL containers, Actuator health endpoints, Log4j2, CI, and project docs (awaiting review)
+- **Phases 2–10:** `PLANNED` — Schema reconciliation, JWT auth, atomic order + outbox, `SKIP LOCKED` dispatcher, backoff/DLQ, HMAC idempotent webhooks, replay, Testcontainers/WireMock suites, and hardening
