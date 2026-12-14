@@ -4,13 +4,27 @@ server:
 spring:
   application:
     name: webhook-receiver
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/webhooks_db}
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:postgres}
+    url: jdbc:postgresql://${RECEIVER_DB_HOST:localhost}:${RECEIVER_DB_PORT:5433}/${RECEIVER_DB_NAME:receiver_db}
+    username: ${RECEIVER_DB_USER}
+    password: ${RECEIVER_DB_PASSWORD}
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
   flyway:
     enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+  health:
+    db:
+      enabled: true

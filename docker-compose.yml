@@ -1,22 +1,40 @@
 services:
-  postgres:
+  order-db:
     image: postgres:16-alpine
-    container_name: reliable-orders-postgres
+    container_name: order-db
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_DB: ${ORDER_DB_NAME:-order_db}
+      POSTGRES_USER: ${ORDER_DB_USER:?ORDER_DB_USER must be set}
+      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD:?ORDER_DB_PASSWORD must be set}
     ports:
-      - "5432:5432"
+      - "${ORDER_DB_PORT:-5432}:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+      - order_db_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  receiver-db:
+    image: postgres:16-alpine
+    container_name: receiver-db
+    environment:
+      POSTGRES_DB: ${RECEIVER_DB_NAME:-receiver_db}
+      POSTGRES_USER: ${RECEIVER_DB_USER:?RECEIVER_DB_USER must be set}
+      POSTGRES_PASSWORD: ${RECEIVER_DB_PASSWORD:?RECEIVER_DB_PASSWORD must be set}
+    ports:
+      - "${RECEIVER_DB_PORT:-5433}:5432"
+    volumes:
+      - receiver_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 5s
 
 volumes:
-  postgres_data:
+  order_db_data:
+  receiver_db_data:
