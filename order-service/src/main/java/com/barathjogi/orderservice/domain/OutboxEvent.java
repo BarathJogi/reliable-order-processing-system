@@ -4,12 +4,19 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import org.hibernate.Hibernate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -17,43 +24,59 @@ import java.util.UUID;
 public class OutboxEvent {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "aggregate_type", nullable = false, length = 64)
+    @Column(name = "aggregate_type", nullable = false, length = 64, updatable = false)
     private String aggregateType;
 
-    @Column(name = "aggregate_id", nullable = false, length = 64)
-    private String aggregateId;
+    @Column(name = "aggregate_id", nullable = false, updatable = false)
+    private UUID aggregateId;
 
-    @Column(name = "event_type", nullable = false, length = 128)
+    @Column(name = "event_type", nullable = false, length = 128, updatable = false)
     private String eventType;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "payload", columnDefinition = "jsonb", nullable = false)
-    private String payload;
+    @Column(name = "payload", columnDefinition = "jsonb", nullable = false, updatable = false)
+    private JsonNode payload;
+
+    @Column(name = "schema_version", nullable = false, updatable = false)
+    private Integer schemaVersion;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 32)
     private OutboxStatus status;
 
     @Column(name = "retry_count", nullable = false)
-    private int retryCount;
+    private Integer retryCount;
 
     @Column(name = "max_retries", nullable = false)
-    private int maxRetries;
+    private Integer maxRetries;
 
     @Column(name = "next_attempt_at", nullable = false)
     private Instant nextAttemptAt;
 
+    @Column(name = "delivery_cycle", nullable = false)
+    private Integer deliveryCycle;
+
     @Column(name = "locked_by", length = 128)
     private String lockedBy;
+
+    @Column(name = "claim_token")
+    private UUID claimToken;
 
     @Column(name = "locked_until")
     private Instant lockedUntil;
 
     @Column(name = "last_error", columnDefinition = "text")
     private String lastError;
+
+    @Column(name = "correlation_id", length = 128, updatable = false)
+    private String correlationId;
+
+    @Column(name = "processed_at")
+    private Instant processedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -65,69 +88,69 @@ public class OutboxEvent {
     }
 
     public OutboxEvent(
-            UUID id,
             String aggregateType,
-            String aggregateId,
+            UUID aggregateId,
             String eventType,
-            String payload,
+            JsonNode payload,
+            Integer schemaVersion,
             OutboxStatus status,
-            int retryCount,
-            int maxRetries,
+            Integer retryCount,
+            Integer maxRetries,
             Instant nextAttemptAt,
-            Instant createdAt,
-            Instant updatedAt
+            Integer deliveryCycle,
+            String correlationId
     ) {
-        this.id = id;
-        this.aggregateType = aggregateType;
-        this.aggregateId = aggregateId;
-        this.eventType = eventType;
-        this.payload = payload;
-        this.status = status;
-        this.retryCount = retryCount;
-        this.maxRetries = maxRetries;
-        this.nextAttemptAt = nextAttemptAt;
-        this.createdAt = createdAt;
-        this.updatedAt = updatedAt;
+        this.aggregateType = Objects.requireNonNull(aggregateType, "aggregateType must not be null");
+        this.aggregateId = Objects.requireNonNull(aggregateId, "aggregateId must not be null");
+        this.eventType = Objects.requireNonNull(eventType, "eventType must not be null");
+        this.payload = Objects.requireNonNull(payload, "payload must not be null").deepCopy();
+        this.schemaVersion = Objects.requireNonNull(schemaVersion, "schemaVersion must not be null");
+        this.status = Objects.requireNonNull(status, "status must not be null");
+        this.retryCount = Objects.requireNonNull(retryCount, "retryCount must not be null");
+        this.maxRetries = Objects.requireNonNull(maxRetries, "maxRetries must not be null");
+        this.nextAttemptAt = Objects.requireNonNull(nextAttemptAt, "nextAttemptAt must not be null");
+        this.deliveryCycle = Objects.requireNonNull(deliveryCycle, "deliveryCycle must not be null");
+        this.correlationId = correlationId;
+    }
+
+    @PrePersist
+    void onCreate() {
+        Instant now = Instant.now();
+        if (this.createdAt == null) {
+            this.createdAt = now;
+        }
+        if (this.updatedAt == null) {
+            this.updatedAt = this.createdAt;
+        }
+    }
+
+    @PreUpdate
+    void onUpdate() {
+        this.updatedAt = Instant.now();
     }
 
     public UUID getId() {
         return id;
     }
 
-    public void setId(UUID id) {
-        this.id = id;
-    }
-
     public String getAggregateType() {
         return aggregateType;
     }
 
-    public void setAggregateType(String aggregateType) {
-        this.aggregateType = aggregateType;
-    }
-
-    public String getAggregateId() {
+    public UUID getAggregateId() {
         return aggregateId;
-    }
-
-    public void setAggregateId(String aggregateId) {
-        this.aggregateId = aggregateId;
     }
 
     public String getEventType() {
         return eventType;
     }
 
-    public void setEventType(String eventType) {
-        this.eventType = eventType;
+    public JsonNode getPayload() {
+        return payload == null ? null : payload.deepCopy();
     }
 
-    public String getPayload() {
-        return payload;
-    }
-
-    public void setPayload(String payload) {
-        this.payload = payload;
+    public Integer getSchemaVersion() {
+        return schemaVersion;
     }
 
     public OutboxStatus getStatus() {
@@ -135,23 +158,23 @@ public class OutboxEvent {
     }
 
     public void setStatus(OutboxStatus status) {
-        this.status = status;
+        this.status = Objects.requireNonNull(status, "status must not be null");
     }
 
-    public int getRetryCount() {
+    public Integer getRetryCount() {
         return retryCount;
     }
 
-    public void setRetryCount(int retryCount) {
-        this.retryCount = retryCount;
+    public void setRetryCount(Integer retryCount) {
+        this.retryCount = Objects.requireNonNull(retryCount, "retryCount must not be null");
     }
 
-    public int getMaxRetries() {
+    public Integer getMaxRetries() {
         return maxRetries;
     }
 
-    public void setMaxRetries(int maxRetries) {
-        this.maxRetries = maxRetries;
+    public void setMaxRetries(Integer maxRetries) {
+        this.maxRetries = Objects.requireNonNull(maxRetries, "maxRetries must not be null");
     }
 
     public Instant getNextAttemptAt() {
@@ -159,7 +182,15 @@ public class OutboxEvent {
     }
 
     public void setNextAttemptAt(Instant nextAttemptAt) {
-        this.nextAttemptAt = nextAttemptAt;
+        this.nextAttemptAt = Objects.requireNonNull(nextAttemptAt, "nextAttemptAt must not be null");
+    }
+
+    public Integer getDeliveryCycle() {
+        return deliveryCycle;
+    }
+
+    public void setDeliveryCycle(Integer deliveryCycle) {
+        this.deliveryCycle = Objects.requireNonNull(deliveryCycle, "deliveryCycle must not be null");
     }
 
     public String getLockedBy() {
@@ -168,6 +199,14 @@ public class OutboxEvent {
 
     public void setLockedBy(String lockedBy) {
         this.lockedBy = lockedBy;
+    }
+
+    public UUID getClaimToken() {
+        return claimToken;
+    }
+
+    public void setClaimToken(UUID claimToken) {
+        this.claimToken = claimToken;
     }
 
     public Instant getLockedUntil() {
@@ -186,19 +225,40 @@ public class OutboxEvent {
         this.lastError = lastError;
     }
 
-    public Instant getCreatedAt() {
-        return createdAt;
+    public String getCorrelationId() {
+        return correlationId;
     }
 
-    public void setCreatedAt(Instant createdAt) {
-        this.createdAt = createdAt;
+    public Instant getProcessedAt() {
+        return processedAt;
+    }
+
+    public void setProcessedAt(Instant processedAt) {
+        this.processedAt = processedAt;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
     }
 
     public Instant getUpdatedAt() {
         return updatedAt;
     }
 
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
+    @Override
+    public final boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) {
+            return false;
+        }
+        OutboxEvent other = (OutboxEvent) o;
+        return id != null && Objects.equals(id, other.id);
+    }
+
+    @Override
+    public final int hashCode() {
+        return Hibernate.getClass(this).hashCode();
     }
 }
